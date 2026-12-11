@@ -302,58 +302,7 @@ impl ArchiveFsm {
                                 .into());
                             }
 
-                            let mut detectorng = chardetng::EncodingDetector::new();
-                            let mut all_utf8 = true;
-                            let mut had_suspicious_chars_for_cp437 = false;
-
-                            {
-                                let max_feed: usize = 4096;
-                                let mut total_fed: usize = 0;
-                                let mut feed = |slice: &[u8]| {
-                                    detectorng.feed(slice, false);
-                                    for b in slice {
-                                        if (0xB0..=0xDF).contains(b) {
-                                            // those are, like, box drawing characters
-                                            had_suspicious_chars_for_cp437 = true;
-                                        }
-                                    }
-
-                                    total_fed += slice.len();
-                                    total_fed < max_feed
-                                };
-
-                                'recognize_encoding: for fh in
-                                    directory_headers.iter().filter(|fh| fh.is_non_utf8())
-                                {
-                                    all_utf8 = false;
-                                    if !feed(&fh.name[..]) || !feed(&fh.comment[..]) {
-                                        break 'recognize_encoding;
-                                    }
-                                }
-                            }
-
-                            let encoding = {
-                                if all_utf8 {
-                                    Encoding::Utf8
-                                } else {
-                                    let encoding = detectorng.guess(None, true);
-                                    if encoding == encoding_rs::SHIFT_JIS {
-                                        // well hold on, sometimes Codepage 437 is detected as
-                                        // Shift-JIS by chardetng. If we have any characters
-                                        // that aren't valid DOS file names, then okay it's probably
-                                        // Shift-JIS. Otherwise, assume it's CP437.
-                                        if had_suspicious_chars_for_cp437 {
-                                            Encoding::ShiftJis
-                                        } else {
-                                            Encoding::Cp437
-                                        }
-                                    } else if encoding == encoding_rs::UTF_8 {
-                                        Encoding::Utf8
-                                    } else {
-                                        Encoding::Cp437
-                                    }
-                                }
-                            };
+                            let encoding = detect_encoding(directory_headers);
 
                             let global_offset = eocd.global_offset as u64;
                             let entries: Result<Vec<Entry>, Error> = directory_headers
@@ -400,6 +349,77 @@ impl ArchiveFsm {
     #[inline]
     pub fn fill(&mut self, count: usize) -> usize {
         self.buffer.fill(count)
+    }
+}
+
+/// The encoding of the names and comments not flagged as UTF-8, guessed with
+/// chardetng: UTF-8, CP-437 or Shift-JIS.
+#[cfg(feature = "encoding-detection")]
+fn detect_encoding(directory_headers: &[CentralDirectoryFileHeader<'_>]) -> Encoding {
+    let mut detectorng = chardetng::EncodingDetector::new();
+    let mut all_utf8 = true;
+    let mut had_suspicious_chars_for_cp437 = false;
+
+    {
+        let max_feed: usize = 4096;
+        let mut total_fed: usize = 0;
+        let mut feed = |slice: &[u8]| {
+            detectorng.feed(slice, false);
+            for b in slice {
+                if (0xB0..=0xDF).contains(b) {
+                    // those are, like, box drawing characters
+                    had_suspicious_chars_for_cp437 = true;
+                }
+            }
+
+            total_fed += slice.len();
+            total_fed < max_feed
+        };
+
+        'recognize_encoding: for fh in directory_headers.iter().filter(|fh| fh.is_non_utf8()) {
+            all_utf8 = false;
+            if !feed(&fh.name[..]) || !feed(&fh.comment[..]) {
+                break 'recognize_encoding;
+            }
+        }
+    }
+
+    if all_utf8 {
+        Encoding::Utf8
+    } else {
+        let encoding = detectorng.guess(None, true);
+        if encoding == encoding_rs::SHIFT_JIS {
+            // well hold on, sometimes Codepage 437 is detected as
+            // Shift-JIS by chardetng. If we have any characters
+            // that aren't valid DOS file names, then okay it's probably
+            // Shift-JIS. Otherwise, assume it's CP437.
+            if had_suspicious_chars_for_cp437 {
+                Encoding::ShiftJis
+            } else {
+                Encoding::Cp437
+            }
+        } else if encoding == encoding_rs::UTF_8 {
+            Encoding::Utf8
+        } else {
+            Encoding::Cp437
+        }
+    }
+}
+
+/// Without the `encoding-detection` feature, there is no guess: names and
+/// comments are read as UTF-8 when they all are valid UTF-8, flagged or not, as
+/// some writers (macOS's Archive Utility) leave the flag clear. Otherwise they
+/// are read as CP-437, the zip format's original encoding.
+#[cfg(not(feature = "encoding-detection"))]
+fn detect_encoding(directory_headers: &[CentralDirectoryFileHeader<'_>]) -> Encoding {
+    let utf8 = |text: &[u8]| std::str::from_utf8(text).is_ok();
+    if directory_headers
+        .iter()
+        .all(|fh| utf8(&fh.name[..]) && utf8(&fh.comment[..]))
+    {
+        Encoding::Utf8
+    } else {
+        Encoding::Cp437
     }
 }
 

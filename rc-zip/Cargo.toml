@@ -19,10 +19,10 @@ path = "src/lib.rs"
 winnow.workspace = true
 oval.workspace = true
 chrono.workspace = true
-encoding_rs.workspace = true
+encoding_rs = { workspace = true, optional = true }
 tracing.workspace = true
 oem_cp.workspace = true
-chardetng.workspace = true
+chardetng = { workspace = true, optional = true }
 crc32fast.workspace = true
 miniz_oxide = { workspace = true, optional = true }
 deflate64 = { workspace = true, optional = true }
@@ -34,6 +34,8 @@ temp-dir = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 
 [features]
+default = ["encoding-detection"]
+encoding-detection = ["dep:chardetng", "dep:encoding_rs"]
 corpus = ["dep:temp-dir", "dep:bzip2", "dep:tracing-subscriber"]
 deflate = ["dep:miniz_oxide"]
 deflate64 = ["dep:deflate64"]

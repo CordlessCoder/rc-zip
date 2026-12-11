@@ -73,6 +73,9 @@ that same metadata whenever the authors felt it was necessary.
 Whenever the zip archive doesn't explicitly specify UTF-8 encoding, this crate
 relies on encoding detection to decide between CP-437 and Shift-JIS. It uses
 [encoding_rs](https://crates.io/crates/encoding_rs) to deal with Shift-JIS.
+The detection is behind the `encoding-detection` feature, on by default.
+Without it, names are read as UTF-8 when they all are valid UTF-8, and as
+CP-437 otherwise, which saves the detector's and Shift-JIS's tables.
 
 Due to the history of the zip format, some compatibility issues are to be
 expected: for example, for archives with only MSDOS timestamps, the results

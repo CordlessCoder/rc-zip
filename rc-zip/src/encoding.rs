@@ -5,7 +5,9 @@
 //! optional UTF-8 flag.
 //!
 //! Others use the system's local character encoding, and we have no choice but
-//! to make an educated guess thanks to the chardet-ng crate.
+//! to make an educated guess thanks to the chardet-ng crate. That guess needs
+//! the `encoding-detection` feature (on by default). Without it, names are read
+//! as UTF-8 when they all are valid UTF-8, and as CP-437 otherwise.
 
 use std::fmt;
 
@@ -25,6 +27,8 @@ pub enum Encoding {
     /// [Shift JIS](https://en.wikipedia.org/wiki/Shift_JIS), also known as SJIS.
     ///
     /// Still in use by some Japanese users as of 2019.
+    ///
+    /// Only detected with the `encoding-detection` feature.
     ShiftJis,
 }
 
@@ -84,10 +88,14 @@ impl Encoding {
                 i,
                 &oem_cp::code_table::DECODING_TABLE_CP437,
             )),
+            #[cfg(feature = "encoding-detection")]
             Encoding::ShiftJis => self.decode_as(i, encoding_rs::SHIFT_JIS),
+            #[cfg(not(feature = "encoding-detection"))]
+            Encoding::ShiftJis => Err(DecodingError::EncodingError("Shift_JIS")),
         }
     }
 
+    #[cfg(feature = "encoding-detection")]
     fn decode_as(
         &self,
         i: &[u8],
